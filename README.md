@@ -1,9 +1,9 @@
 # rtcloud-go
 
-Biblioteca oficial da **RTCloud** para Go. Aplicações, arquivos, variáveis, snapshots, bancos de dados e equipes pela API pública — só com a biblioteca padrão.
+Biblioteca oficial da **[RTCloud](https://rtcloud.com.br)** para Go. Aplicações, arquivos, variáveis, snapshots, bancos de dados e equipes pela API pública — só com a biblioteca padrão.
 
 ```bash
-go get github.com/RTPySystems/rtcloud-go
+go get github.com/RTPySystems/rtcloud-go@v1.0.0
 ```
 
 ```go
@@ -45,8 +45,10 @@ func main() {
 }
 ```
 
+A chave pode ir em `rtcloud.New("rtc_…")` ou na variável de ambiente `RTCLOUD_API_KEY`. Chaves do servidor MCP (`rtm_`) são recusadas.
+
 Erros da API chegam como `*rtcloud.Error` (`Status`, `Code`, `Message`); `rtcloud.IsNotFound(err)` responde o caso mais comum.
 
 A biblioteca repete sozinha o 503 de atualização da RTCloud (por até 5 minutos) e o 429 em leituras.
 
-Documentação: <https://docs.rtcloud.com.br/sdk-go> · Licença MIT.
+[Documentação](https://docs.rtcloud.com.br/sdk-go) · [Referência no pkg.go.dev](https://pkg.go.dev/github.com/RTPySystems/rtcloud-go) · [API pública](https://docs.rtcloud.com.br/referencia-api) · Licença MIT.

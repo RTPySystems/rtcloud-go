@@ -1,9 +1,16 @@
-# Como publicar a biblioteca Go
+# Publicar uma versão nova
 
-O Go não estava instalado no computador onde a biblioteca foi escrita, então **ela ainda não foi compilada**. Antes de publicar:
+A biblioteca já está pública em [RTPySystems/rtcloud-go](https://github.com/RTPySystems/rtcloud-go) e no [pkg.go.dev](https://pkg.go.dev/github.com/RTPySystems/rtcloud-go). Este guia é só para as próximas versões.
 
-1. Instale o Go 1.21 ou mais novo (https://go.dev/dl/).
-2. Na pasta `sdk-go`: `go vet ./...` e `go test ./...` — os dois precisam passar.
-3. Crie o repositório público `RTPySystems/rtcloud-go` no GitHub e envie esta pasta (a raiz do repositório é a pasta `sdk-go`).
-4. Marque a versão: `git tag v1.0.0` e `git push origin v1.0.0`.
-5. Em alguns minutos `go get github.com/RTPySystems/rtcloud-go@v1.0.0` já funciona, e a página aparece em https://pkg.go.dev.
+1. Atualize a constante `Version` em `rtcloud.go` e registre as mudanças no `CHANGELOG.md`.
+2. Rode `go vet ./...` e `go test ./...` — os dois precisam passar.
+3. Commite, marque a versão e envie:
+
+```bash
+git tag v1.0.1
+git push origin main v1.0.1
+```
+
+4. Crie a release no GitHub com as notas do changelog. Em alguns minutos o `go get github.com/RTPySystems/rtcloud-go@v1.0.1` já funciona.
+
+A tag `v1.0.0` já existe e não deve ser movida nem apagada. Mudança que quebra quem já usa vira `v2.0.0`.
