@@ -4,7 +4,7 @@
 //	if err != nil { log.Fatal(err) }
 //	apps, err := rt.Apps.List(ctx)
 //
-// Fala com a API pública (/api/v1). A resposta da API vem num envelope
+// Fala com a API pública (https://api.rtcloud.com.br/v1). A resposta da API vem num envelope
 // {"status", "response"}; aqui você recebe só o "response". Erro vira *Error
 // com Status (HTTP), Code e a mensagem da API.
 //
@@ -27,16 +27,30 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
 // Version é a versão desta biblioteca.
-const Version = "1.0.0"
+const Version = "1.1.0"
 
-// DefaultBaseURL é o endereço da API pública.
-const DefaultBaseURL = "https://rtcloud.com.br/api/v1"
+// DefaultBaseURL é o endereço da API pública. Desde a v1.1.0 (01/12/2026) é
+// api.rtcloud.com.br — o endereço antigo saiu de circulação.
+const DefaultBaseURL = "https://api.rtcloud.com.br/v1"
+
+// enderecoAntigo é o endereço da API até 30/11/2026 (rtcloud.com.br/api/v1).
+var enderecoAntigo = regexp.MustCompile(`(?i)^https?://(www\.)?rtcloud\.com\.br/api/v1/*$`)
+
+// baseOficial troca o endereço antigo pelo oficial e tira a barra do fim.
+func baseOficial(u string) string {
+	u = strings.TrimSpace(u)
+	if u == "" || enderecoAntigo.MatchString(u) {
+		return DefaultBaseURL
+	}
+	return strings.TrimRight(u, "/")
+}
 
 const atualizacaoMax = 5 * time.Minute
 
@@ -81,7 +95,7 @@ type Option func(*Client)
 
 // WithBaseURL troca o endereço da API (testes, ambientes próprios).
 func WithBaseURL(u string) Option {
-	return func(c *Client) { c.baseURL = strings.TrimRight(u, "/") }
+	return func(c *Client) { c.baseURL = baseOficial(u) }
 }
 
 // WithHTTPClient usa um http.Client próprio.
@@ -106,13 +120,9 @@ func New(apiKey string, opts ...Option) (*Client, error) {
 	if strings.HasPrefix(chave, "rtm_") {
 		return nil, &Error{Code: "WRONG_KEY_TYPE", Message: "essa é uma chave do servidor MCP (rtm_); a biblioteca usa uma chave da API (rtc_)"}
 	}
-	base := os.Getenv("RTCLOUD_API_URL")
-	if base == "" {
-		base = DefaultBaseURL
-	}
 	c := &Client{
 		apiKey:    chave,
-		baseURL:   strings.TrimRight(base, "/"),
+		baseURL:   baseOficial(os.Getenv("RTCLOUD_API_URL")),
 		http:      &http.Client{Timeout: 60 * time.Second},
 		userAgent: "rtcloud-go/" + Version,
 	}
@@ -449,7 +459,9 @@ func (s *AppsService) energia(ctx context.Context, app, acao string) error {
 }
 
 // Start liga a aplicação.
-func (s *AppsService) Start(ctx context.Context, app string) error { return s.energia(ctx, app, "start") }
+func (s *AppsService) Start(ctx context.Context, app string) error {
+	return s.energia(ctx, app, "start")
+}
 
 // Stop desliga a aplicação.
 func (s *AppsService) Stop(ctx context.Context, app string) error { return s.energia(ctx, app, "stop") }
@@ -656,10 +668,14 @@ func (s *DatabasesService) energia(ctx context.Context, db, acao string) error {
 }
 
 // Start liga o banco.
-func (s *DatabasesService) Start(ctx context.Context, db string) error { return s.energia(ctx, db, "start") }
+func (s *DatabasesService) Start(ctx context.Context, db string) error {
+	return s.energia(ctx, db, "start")
+}
 
 // Stop desliga o banco.
-func (s *DatabasesService) Stop(ctx context.Context, db string) error { return s.energia(ctx, db, "stop") }
+func (s *DatabasesService) Stop(ctx context.Context, db string) error {
+	return s.energia(ctx, db, "stop")
+}
 
 // Restart reinicia o banco.
 func (s *DatabasesService) Restart(ctx context.Context, db string) error {

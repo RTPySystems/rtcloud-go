@@ -72,6 +72,31 @@ func clienteDeTeste(t *testing.T, s *httptest.Server) *Client {
 	return c
 }
 
+func TestEnderecoOficial(t *testing.T) {
+	t.Setenv("RTCLOUD_API_URL", "")
+	c, err := New(chaveDeTeste)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.baseURL != "https://api.rtcloud.com.br/v1" {
+		t.Fatalf("padrão: %q", c.baseURL)
+	}
+	for entrada, esperado := range map[string]string{
+		"https://rtcloud.com.br/api/v1/":    "https://api.rtcloud.com.br/v1",
+		"https://www.rtcloud.com.br/api/v1": "https://api.rtcloud.com.br/v1",
+		"http://127.0.0.1:9/api/v1/":        "http://127.0.0.1:9/api/v1",
+	} {
+		c, _ := New(chaveDeTeste, WithBaseURL(entrada))
+		if c.baseURL != esperado {
+			t.Fatalf("%s → %q (esperava %q)", entrada, c.baseURL, esperado)
+		}
+	}
+	t.Setenv("RTCLOUD_API_URL", "https://rtcloud.com.br/api/v1")
+	if c, _ := New(chaveDeTeste); c.baseURL != DefaultBaseURL {
+		t.Fatalf("variável com o endereço antigo: %q", c.baseURL)
+	}
+}
+
 func TestChaveDoMCPRecusada(t *testing.T) {
 	if _, err := New("rtm_abc"); err == nil {
 		t.Fatal("esperava erro para chave rtm_")
