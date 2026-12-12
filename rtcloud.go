@@ -34,7 +34,7 @@ import (
 )
 
 // Version é a versão desta biblioteca.
-const Version = "1.1.0"
+const Version = "1.2.0"
 
 // DefaultBaseURL é o endereço da API pública. Desde a v1.1.0 (01/12/2026) é
 // api.rtcloud.com.br — o endereço antigo saiu de circulação.
@@ -53,6 +53,9 @@ func baseOficial(u string) string {
 }
 
 const atualizacaoMax = 5 * time.Minute
+
+// tempoDoCommit é o mínimo de espera para enviar e aplicar um pacote.
+const tempoDoCommit = 10 * time.Minute
 
 // M é um objeto JSON solto (as respostas que não têm tipo próprio aqui).
 type M = map[string]any
@@ -88,6 +91,8 @@ type Client struct {
 	Monitor   *MonitorService
 	Network   *NetworkService
 	Databases *DatabasesService
+	Teams     *TeamsService
+	Blob      *BlobService
 }
 
 // Option ajusta o cliente em New.
@@ -138,6 +143,8 @@ func New(apiKey string, opts ...Option) (*Client, error) {
 	c.Monitor = &MonitorService{c}
 	c.Network = &NetworkService{c}
 	c.Databases = &DatabasesService{c}
+	c.Teams = &TeamsService{c}
+	c.Blob = novoBlob(c)
 	return c, nil
 }
 
@@ -268,6 +275,15 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &e) && e.Status == http.StatusNotFound
 }
 
+// HasCode diz se o erro é da API e tem este código: OBJECT_BUSY, RATE_LIMIT…
+func HasCode(err error, code string) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Code == code
+}
+
+// Bool devolve um ponteiro, para os campos opcionais: Private: rtcloud.Bool(true).
+func Bool(v bool) *bool { return &v }
+
 func id(v string) string { return url.PathEscape(v) }
 
 func consulta(pares ...string) string {
@@ -389,7 +405,123 @@ type Team struct {
 	Members        int     `json:"members"`
 	PendingInvites int     `json:"pendingInvites"`
 	SharedApps     int     `json:"sharedApps"`
+	Icon           string  `json:"icon"`
+	Color          string  `json:"color"`
+	AccessUntil    *string `json:"accessUntil"`
 	CreatedAt      string  `json:"createdAt"`
+}
+
+// TeamMember é uma pessoa da equipe.
+type TeamMember struct {
+	ID    string  `json:"id"`
+	Email string  `json:"email"`
+	Name  *string `json:"name"`
+	// Role é owner, admin, developer, operator ou viewer.
+	Role  string `json:"role"`
+	Owner bool   `json:"owner"`
+	// Status é active, ou pending enquanto o convite não foi aceito.
+	Status string `json:"status"`
+	// ExpiresAt é quando o acesso acaba sozinho (nil = sem prazo).
+	ExpiresAt    *string `json:"expiresAt"`
+	Alerts       bool    `json:"alerts"`
+	LastAccessAt *string `json:"lastAccessAt"`
+	CreatedAt    string  `json:"createdAt"`
+}
+
+// TeamItem é uma aplicação, um projeto ou um banco da equipe.
+type TeamItem struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// TeamDetail é a equipe inteira: quem faz parte e o que ela alcança.
+type TeamDetail struct {
+	ID          string       `json:"id"`
+	Name        string       `json:"name"`
+	Description *string      `json:"description"`
+	Icon        string       `json:"icon"`
+	Color       string       `json:"color"`
+	Role        string       `json:"role"`
+	Owner       bool         `json:"owner"`
+	OwnerName   *string      `json:"ownerName"`
+	AccessUntil *string      `json:"accessUntil"`
+	Apps        []TeamItem   `json:"apps"`
+	Projects    []TeamItem   `json:"projects"`
+	Databases   []TeamItem   `json:"databases"`
+	Members     []TeamMember `json:"members"`
+	CreatedAt   string       `json:"createdAt"`
+}
+
+// TeamUpdate diz o que mudar na equipe: campo nil fica como está.
+type TeamUpdate struct {
+	Name        *string `json:"name,omitempty"`
+	Description *string `json:"description,omitempty"`
+	Icon        *string `json:"icon,omitempty"`
+	Color       *string `json:"color,omitempty"`
+}
+
+// TeamInvite é um convite. Role vazio = viewer; ExpiresAt vazio = sem prazo.
+type TeamInvite struct {
+	Email string `json:"email"`
+	Role  string `json:"role,omitempty"`
+	// ExpiresAt é "AAAA-MM-DD" (até o fim do dia em Brasília) ou uma data ISO.
+	ExpiresAt string `json:"expiresAt,omitempty"`
+	Alerts    bool   `json:"alerts,omitempty"`
+}
+
+// TeamMemberUpdate diz o que mudar numa pessoa: campo vazio ou nil fica como está.
+type TeamMemberUpdate struct {
+	Role      string
+	ExpiresAt string
+	// NoExpiry tira o prazo do acesso.
+	NoExpiry bool
+	Alerts   *bool
+}
+
+// TeamItemsResult é o resultado de pôr ou tirar itens da equipe.
+type TeamItemsResult struct {
+	Added   []string `json:"added"`
+	Removed []string `json:"removed"`
+	Failed  []struct {
+		ID      string `json:"id"`
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"failed"`
+	Apps      []TeamItem `json:"apps"`
+	Projects  []TeamItem `json:"projects"`
+	Databases []TeamItem `json:"databases"`
+}
+
+// OutboundHost é um destino com quem a aplicação se conectou.
+type OutboundHost struct {
+	Host              string   `json:"host"`
+	Platform          *string  `json:"platform"`
+	Source            *string  `json:"source"`
+	Protocol          *string  `json:"protocol"`
+	Connections       int64    `json:"connections"`
+	RequestsPerSecond *float64 `json:"requestsPerSecond"`
+	BytesOut          *int64   `json:"bytesOut"`
+	FirstSeen         *string  `json:"firstSeen"`
+	LastSeen          *string  `json:"lastSeen"`
+	// Approx diz que o número é uma estimativa.
+	Approx bool `json:"approx"`
+}
+
+// Outbound são as conexões de saída dos últimos 15 minutos.
+type Outbound struct {
+	Window struct {
+		From *string `json:"from"`
+		To   *string `json:"to"`
+	} `json:"window"`
+	Hosts []OutboundHost `json:"hosts"`
+	Other struct {
+		Hosts       int   `json:"hosts"`
+		Connections int64 `json:"connections"`
+	} `json:"other"`
+	ConnectionsPerMinute []struct {
+		At    string `json:"at"`
+		Count int64  `json:"count"`
+	} `json:"connectionsPerMinute"`
 }
 
 // ── serviços ───────────────────────────────────────────────────────
@@ -445,6 +577,27 @@ func (s *AppsService) Status(ctx context.Context, app string) (M, error) {
 	return r, err
 }
 
+// StatusAll devolve o estado de todas as aplicações de uma vez.
+func (s *AppsService) StatusAll(ctx context.Context) ([]M, error) {
+	var r []M
+	err := s.c.Do(ctx, http.MethodGet, "/apps/status", nil, &r)
+	return r, err
+}
+
+// Metrics devolve o histórico de CPU e memória ("24h" ou "7d"; vazio = 24h).
+func (s *AppsService) Metrics(ctx context.Context, app, periodo string) (M, error) {
+	var r M
+	err := s.c.Do(ctx, http.MethodGet, "/apps/"+id(app)+"/metrics"+consulta("range", periodo), nil, &r)
+	return r, err
+}
+
+// Deployments lista as publicações da aplicação.
+func (s *AppsService) Deployments(ctx context.Context, app string) ([]M, error) {
+	var r []M
+	err := s.c.Do(ctx, http.MethodGet, "/apps/"+id(app)+"/deployments", nil, &r)
+	return r, err
+}
+
 // Logs devolve as últimas linhas do console.
 func (s *AppsService) Logs(ctx context.Context, app string) (string, error) {
 	var r struct {
@@ -486,7 +639,8 @@ func (s *AppsService) Commit(ctx context.Context, app string, zip []byte) (M, er
 		return nil, err
 	}
 	var r M
-	err = s.c.do(ctx, http.MethodPost, "/apps/"+id(app)+"/commit", buf.Bytes(), w.FormDataContentType(), &r)
+	/* um pacote grande passa do tempo de um pedido comum */
+	err = s.c.lento().do(ctx, http.MethodPost, "/apps/"+id(app)+"/commit", buf.Bytes(), w.FormDataContentType(), &r)
 	return r, err
 }
 
@@ -639,7 +793,16 @@ func (s *NetworkService) PurgeCache(ctx context.Context, app string) error {
 	return s.c.Do(ctx, http.MethodPost, "/apps/"+id(app)+"/purge-cache", nil, nil)
 }
 
-// Domain devolve o domínio próprio e os registros de DNS.
+// Outbound devolve com quem a aplicação se conectou nos últimos 15 minutos.
+func (s *NetworkService) Outbound(ctx context.Context, app string) (*Outbound, error) {
+	var r Outbound
+	if err := s.c.Do(ctx, http.MethodGet, "/apps/"+id(app)+"/network/outbound", nil, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// Domain devolve o domínio próprio e os registros de DNS, cada um com o que falta nele.
 func (s *NetworkService) Domain(ctx context.Context, app string) (M, error) {
 	var r M
 	err := s.c.Do(ctx, http.MethodGet, "/apps/"+id(app)+"/domain", nil, &r)
@@ -660,6 +823,13 @@ func (s *DatabasesService) List(ctx context.Context) ([]Database, error) {
 func (s *DatabasesService) Get(ctx context.Context, db string) (M, error) {
 	var r M
 	err := s.c.Do(ctx, http.MethodGet, "/databases/"+id(db), nil, &r)
+	return r, err
+}
+
+// Metrics devolve as métricas de um banco.
+func (s *DatabasesService) Metrics(ctx context.Context, db string) (M, error) {
+	var r M
+	err := s.c.Do(ctx, http.MethodGet, "/databases/"+id(db)+"/metrics", nil, &r)
 	return r, err
 }
 
@@ -716,4 +886,104 @@ func (s *DatabasesService) ResetCredentials(ctx context.Context, db, tipo string
 	var r M
 	err := s.c.Do(ctx, http.MethodPost, "/databases/"+id(db)+"/credentials/reset", M{"type": tipo}, &r)
 	return r, err
+}
+
+// TeamsService são as equipes. Criar e excluir uma equipe é só no painel.
+type TeamsService struct{ c *Client }
+
+// List lista as equipes que você criou ou de que participa.
+func (s *TeamsService) List(ctx context.Context) ([]Team, error) { return s.c.Account.Teams(ctx) }
+
+func (s *TeamsService) pedir(ctx context.Context, metodo, caminho string, corpo, out any) error {
+	return s.c.Do(ctx, metodo, "/teams/"+caminho, corpo, out)
+}
+
+// Get devolve a equipe: quem faz parte e o que ela alcança.
+func (s *TeamsService) Get(ctx context.Context, team string) (*TeamDetail, error) {
+	var r TeamDetail
+	if err := s.pedir(ctx, http.MethodGet, id(team), nil, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// Update muda o nome, a descrição, o ícone ou a cor (só o dono).
+func (s *TeamsService) Update(ctx context.Context, team string, u TeamUpdate) (*TeamDetail, error) {
+	var r TeamDetail
+	if err := s.pedir(ctx, http.MethodPatch, id(team), u, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+func (s *TeamsService) itens(ctx context.Context, metodo, team, rota, campo string, ids []string) (*TeamItemsResult, error) {
+	var r TeamItemsResult
+	if err := s.pedir(ctx, metodo, id(team)+"/"+rota, M{campo: ids}, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// AddApps põe aplicações na equipe, até 20 por pedido (só o dono).
+func (s *TeamsService) AddApps(ctx context.Context, team string, appIDs ...string) (*TeamItemsResult, error) {
+	return s.itens(ctx, http.MethodPost, team, "apps", "appIds", appIDs)
+}
+
+// RemoveApps tira aplicações da equipe.
+func (s *TeamsService) RemoveApps(ctx context.Context, team string, appIDs ...string) (*TeamItemsResult, error) {
+	return s.itens(ctx, http.MethodDelete, team, "apps", "appIds", appIDs)
+}
+
+// AddDatabases põe bancos na equipe, até 20 por pedido (só o dono).
+func (s *TeamsService) AddDatabases(ctx context.Context, team string, databaseIDs ...string) (*TeamItemsResult, error) {
+	return s.itens(ctx, http.MethodPost, team, "databases", "databaseIds", databaseIDs)
+}
+
+// RemoveDatabases tira bancos da equipe.
+func (s *TeamsService) RemoveDatabases(ctx context.Context, team string, databaseIDs ...string) (*TeamItemsResult, error) {
+	return s.itens(ctx, http.MethodDelete, team, "databases", "databaseIds", databaseIDs)
+}
+
+// Invite convida uma pessoa para a equipe.
+func (s *TeamsService) Invite(ctx context.Context, team string, convite TeamInvite) (*TeamMember, error) {
+	var r TeamMember
+	if err := s.pedir(ctx, http.MethodPost, id(team)+"/members", convite, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// membro acha a pessoa pelo e-mail ou pelo id.
+func membro(quem string) M {
+	quem = strings.TrimSpace(quem)
+	if strings.Contains(quem, "@") {
+		return M{"email": quem}
+	}
+	return M{"memberId": quem}
+}
+
+// UpdateMember muda o papel, o prazo ou os alertas de uma pessoa (e-mail ou id).
+func (s *TeamsService) UpdateMember(ctx context.Context, team, quem string, u TeamMemberUpdate) (*TeamMember, error) {
+	corpo := membro(quem)
+	if u.Role != "" {
+		corpo["role"] = u.Role
+	}
+	if u.NoExpiry {
+		corpo["expiresAt"] = nil
+	} else if u.ExpiresAt != "" {
+		corpo["expiresAt"] = u.ExpiresAt
+	}
+	if u.Alerts != nil {
+		corpo["alerts"] = *u.Alerts
+	}
+	var r TeamMember
+	if err := s.pedir(ctx, http.MethodPatch, id(team)+"/members", corpo, &r); err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// RemoveMember tira uma pessoa da equipe (e-mail ou id): o acesso acaba na hora.
+func (s *TeamsService) RemoveMember(ctx context.Context, team, quem string) error {
+	return s.pedir(ctx, http.MethodDelete, id(team)+"/members", membro(quem), nil)
 }
